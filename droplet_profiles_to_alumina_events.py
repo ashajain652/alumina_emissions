@@ -28,6 +28,9 @@ Mass basis:
   each droplet profile to 1 (shape only, vaporisation loss ignored, total
   mass unchanged).
 
+  Reusable vehicles (Starship, Super Heavy) are skipped: they are built to
+  survive reentry and are assumed not to ablate.
+
   Only satellite droplet profiles exist. By default rocket bodies (S0-S4) use
   the satellite profile too; --satellites-only drops them.
 
@@ -51,7 +54,7 @@ import numpy as np
 from scipy.io import netcdf_file
 
 from reentry_csv_to_alumina_emissions import (TONNE_TO_KG, InputError, format_date,
-                                              profile_for, read_profile)
+                                              is_reusable, profile_for, read_profile)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -102,7 +105,7 @@ def read_events(path, satellites_only, year_offset):
 
     with open(path, newline="") as f:
         reader = csv.DictReader(f)
-        needed = ["date", "category", "Al2O3", "reentry_lat_deg", "reentry_lon_deg"]
+        needed = ["date", "category", "objname", "Al2O3", "reentry_lat_deg", "reentry_lon_deg"]
         missing = [c for c in needed if c not in (reader.fieldnames or [])]
         if missing:
             raise InputError(f"{path}: missing column(s) {missing}")
@@ -113,6 +116,9 @@ def read_events(path, satellites_only, year_offset):
             prof = profile_for(cat)
             if prof is None:
                 skip(f"unknown category {cat}", mass_t)
+                continue
+            if is_reusable(r["objname"]):
+                skip("reusable vehicle (Starship, Super Heavy)", mass_t)
                 continue
             if mass_t <= 0.0:
                 skip("zero Al2O3", mass_t)

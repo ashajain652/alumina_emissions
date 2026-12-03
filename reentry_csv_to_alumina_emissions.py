@@ -21,7 +21,8 @@ Steps:
        S0-S4 (rocket stages)           -> rocket body profile
      Al2O3 in the inventory is in tonnes; the output is in kg.
      Reentries with no Al2O3 or no reentry_lat_deg/reentry_lon_deg are skipped
-     and reported.
+     and reported, as are reusable vehicles (Starship, Super Heavy), which are
+     built to survive reentry and are assumed not to ablate.
 
 Output CSV (one row per reentry and altitude band):
   id,start_date,lat,long,altitude_km,emitted_mass_kg
@@ -52,6 +53,8 @@ TONNE_TO_KG = 1.0e3
 
 SATELLITE_CATEGORIES = {"P", "C"}
 ROCKET_BODY_RE = re.compile(r"^S\d+$")
+# Reusable vehicles are built to survive reentry, so they are assumed not to ablate
+REUSABLE_RE = re.compile(r"\b(Starship|Super Heavy)\b", re.IGNORECASE)
 
 DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)")
 
@@ -133,6 +136,10 @@ def format_date(text, where):
     return f"{m.group(1)} {hms}"
 
 
+def is_reusable(objname):
+    return bool(REUSABLE_RE.search(objname or ""))
+
+
 def profile_for(category):
     if category in SATELLITE_CATEGORIES:
         return "satellite"
@@ -171,7 +178,8 @@ def main(argv=None):
 
     def tally(cat, key, mass_t):
         s = stats.setdefault(cat, {"written": [0, 0.0], "no_location": [0, 0.0],
-                                   "zero_mass": [0, 0.0], "unknown_category": [0, 0.0]})
+                                   "zero_mass": [0, 0.0], "unknown_category": [0, 0.0],
+                                   "reusable": [0, 0.0]})
         s[key][0] += 1
         s[key][1] += mass_t
 
@@ -180,7 +188,7 @@ def main(argv=None):
     events = []  # (start_date, lat, lon, mass_kg per band)
     with open(args.reentries, newline="") as fin:
         reader = csv.DictReader(fin)
-        needed = ["date", "category", "Al2O3", "reentry_lat_deg", "reentry_lon_deg"]
+        needed = ["date", "category", "objname", "Al2O3", "reentry_lat_deg", "reentry_lon_deg"]
         missing = [c for c in needed if c not in (reader.fieldnames or [])]
         if missing:
             raise InputError(f"{args.reentries}: missing column(s) {missing}")
@@ -192,6 +200,9 @@ def main(argv=None):
             prof = profile_for(cat)
             if prof is None:
                 tally(cat, "unknown_category", mass_t)
+                continue
+            if is_reusable(r["objname"]):
+                tally(cat, "reusable", mass_t)
                 continue
             if mass_t <= 0.0:
                 tally(cat, "zero_mass", mass_t)
@@ -232,6 +243,9 @@ def main(argv=None):
         if s["unknown_category"][0]:
             print(f"         WARNING: {s['unknown_category'][0]} rows skipped "
                   f"({s['unknown_category'][1]:.3f} t), unknown category")
+        if s["reusable"][0]:
+            print(f"         {s['reusable'][0]} rows skipped ({s['reusable'][1]:.3f} t), "
+                  "reusable vehicle")
     dropped = sum(s["no_location"][1] for s in stats.values())
     kept = sum(s["written"][1] for s in stats.values())
     print(f"\nAl2O3 written: {kept:.3f} t; dropped for missing location: {dropped:.3f} t "
