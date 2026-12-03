@@ -30,7 +30,18 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from netCDF4 import Dataset
+
+try:
+    from netCDF4 import Dataset
+
+    def open_nc(path):
+        return Dataset(path, "w", format="NETCDF3_64BIT_OFFSET")
+except ImportError:
+    # scipy writes the same classic 64-bit offset format
+    from scipy.io import netcdf_file
+
+    def open_nc(path):
+        return netcdf_file(path, "w", version=2)
 
 # Noleap calendar: February always has 28 days.
 DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -167,7 +178,7 @@ def validate(rows, path):
 
 def write_nc(rows, out_path, source_csv, total):
     n = len(rows)
-    with Dataset(out_path, "w", format="NETCDF3_64BIT_OFFSET") as nc:
+    with open_nc(out_path) as nc:
         nc.createDimension("row", n)
 
         def var(name, dtype, units, long_name, values):
@@ -191,7 +202,7 @@ def write_nc(rows, out_path, source_csv, total):
 
         nc.title = "CARMA alumina point emission events"
         nc.source_csv = str(source_csv)
-        nc.total_mass_kg = float(total)
+        nc.total_mass_kg = np.float64(total)    # a bare float would be float32 in scipy
         nc.calendar = "noleap"
         nc.n_events = len({r["id"] for r in rows})
         nc.history = "created by csv_to_alumina_events.py"
